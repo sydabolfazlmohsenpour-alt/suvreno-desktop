@@ -1,6 +1,6 @@
 {
   "name": "suvreno-desktop",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Suvreno Desktop - نسخه‌ی دسکتاپ سوورنو",
   "author": "Suvreno",
   "main": "main.js",
@@ -14,16 +14,44 @@
   "build": {
     "appId": "ir.suvreno.desktop",
     "productName": "Suvreno",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "preload.js", "agent.js", "updater.js", "package.json", "build/icon.png"],
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "agent.js",
+      "updater.js",
+      "webstore.js",
+      "splash.js",
+      "splash-preload.js",
+      "splash.html",
+      "web-index.json",
+      "web/**/*",
+      "package.json",
+      "build/icon.png",
+      "build/splash_art.webp"
+    ],
     "win": {
       "icon": "build/icon.png",
       "target": [
-        { "target": "portable", "arch": ["x64"] },
-        { "target": "nsis", "arch": ["x64"] }
+        {
+          "target": "portable",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
       ]
     },
-    "portable": { "artifactName": "Suvreno-Portable-${version}.${ext}" },
+    "portable": {
+      "artifactName": "Suvreno-Portable-${version}.${ext}"
+    },
     "nsis": {
       "artifactName": "Suvreno-Setup-${version}.${ext}",
       "oneClick": false,

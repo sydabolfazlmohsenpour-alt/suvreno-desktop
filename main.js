@@ -1,9 +1,11 @@
 'use strict';
-const { app, BrowserWindow, Tray, Menu, shell, globalShortcut, session, nativeImage, Notification, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, Tray, Menu, shell, globalShortcut, session, nativeImage, Notification, ipcMain, screen, net } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const agent = require('./agent');
 const updater = require('./updater');
+const webstore = require('./webstore');
+const splash = require('./splash');
 
 const START_URL = 'https://chat.suvreno.ir/index.html';
 app.setAppUserModelId('ir.suvreno.desktop');
@@ -43,13 +45,16 @@ let mini = false, prevBounds = null, prevMax = false;
 const startHidden = process.argv.includes('--hidden');
 
 /* ---------- پنجره ---------- */
-function showOffline(win) {
-  const html = '<!doctype html><meta charset="utf-8"><body dir="rtl" style="margin:0;background:#0b0b12;color:#eee;' +
-    'font-family:Tahoma,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;text-align:center">' +
-    '<div><h2>اتصال به اینترنت برقرار نیست</h2><p>هر ۵ ثانیه دوباره تلاش می‌کنم…</p></div></body>';
-  win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(html));
-  clearTimeout(win._retry);
-  win._retry = setTimeout(() => { if (!win.isDestroyed()) win.loadURL(START_URL); }, 5000);
+const failMessage = () => net.isOnline()
+  ? 'اتصال به سرور سوورنو برقرار نشد.\nممکن است اینترنت شما سرور را کند یا مسدود کرده باشد؛ دوباره تلاش کنید.\n\nاگر باز هم باز نشد، فیلترشکن را روشن کنید و دوباره وارد شوید.'
+  : 'اینترنت کامپیوتر شما قطع است.\nاتصال را بررسی کنید و دوباره تلاش کنید.';
+
+/* بارگذاری صفحه‌ی اصلی: نسخه‌ی کامل و تازه‌ی فایل‌های سایت فعال می‌شود، پوشش بارگذاری (با نوار متحرک) از صفر شروع می‌شود */
+function startLoad(win, ov) {
+  if (win.isDestroyed()) return;
+  webstore.activate();
+  ov.showLoading();
+  win.loadURL(START_URL);
 }
 
 function saveBounds(win) {
@@ -72,10 +77,20 @@ function createWindow(isMain) {
   if (isMain && settings.maximized) win.maximize();
   if (isMain && settings.alwaysOnTop) win.setAlwaysOnTop(true);
 
-  win.once('ready-to-show', () => { if (!(isMain && startHidden && tray)) win.show(); });
-  win.loadURL(START_URL);
+  /* پوشش بارگذاری (مثل اپ اندروید) روی پنجره؛ پنجره به‌محض آماده شدن پوشش نشان داده می‌شود */
+  const ov = splash.attach(win, { minMs: isMain ? 1500 : 0, onReady: () => { if (!win.isDestroyed() && !(isMain && startHidden && tray)) win.show(); } });
+  ov.onRetry = () => startLoad(win, ov);
+  ov.onTimeout = () => ov.fail(failMessage());
+  win._ov = ov;
+  startLoad(win, ov);
 
   const wc = win.webContents;
+  wc.on('did-start-navigation', (e, url, isInPlace, isMainFrame) => { const d = (e && e.isMainFrame !== undefined) ? e : { isMainFrame, isSameDocument: isInPlace }; if (d.isMainFrame && !d.isSameDocument) ov.bump(8); });
+  wc.on('did-start-loading', () => ov.bump(10));
+  wc.on('dom-ready', () => ov.bump(60));
+  wc.on('did-finish-load', () => ov.dismiss());
+  wc.on('did-navigate', (e, url, code) => { if (ov.state === 'loading' && isSuvreno(url) && (code === 404 || code >= 500)) ov.fail(failMessage()); });
+  wc.on('render-process-gone', () => startLoad(win, ov));
   wc.setWindowOpenHandler(({ url }) => {
     if (allowedInApp(url)) win.loadURL(url);
     else if (/^(https?:|mailto:)/i.test(url)) shell.openExternal(url);
@@ -85,7 +100,7 @@ function createWindow(isMain) {
     if (!allowedInApp(url)) { e.preventDefault(); if (/^https?:/i.test(url)) shell.openExternal(url); }
   });
   wc.on('did-fail-load', (e, code, desc, url, isMainFrame) => {
-    if (isMainFrame && code !== -3) showOffline(win);
+    if (isMainFrame && code !== -3) ov.fail(failMessage());
   });
   wc.on('context-menu', (e, params) => {
     const items = [];
@@ -100,7 +115,7 @@ function createWindow(isMain) {
     if (!quitting && settings.closeToTray && tray) { e.preventDefault(); win.hide(); return; }
     saveBounds(win);
   });
-  win.on('closed', () => { if (isMain) mainWin = null; });
+  win.on('closed', () => { try { ov.destroy(); } catch (e) {} if (isMain) mainWin = null; });
   return win;
 }
 
@@ -115,6 +130,7 @@ function showMain(focusInput) {
   mainWin.show(); mainWin.focus();
   if (focusInput) focusChatInput(mainWin);
   updater.nudge();
+  webstore.checkForUpdate(false);
 }
 function toggleMain() {
   if (mainWin && mainWin.isVisible() && mainWin.isFocused()) mainWin.hide();
@@ -223,7 +239,13 @@ if (!app.requestSingleInstanceLock()) {
 
   app.whenReady().then(() => {
     loadSettings();
+    /* فایل‌های سایت داخل خودِ برنامه (همراه برنامه + آخرین نسخه‌ی دانلودشده)؛ هر چه نبود از شبکه */
+    webstore.init(app.getPath('userData'), __dirname);
     const ses = session.defaultSession;
+    ses.protocol.handle('https', async (req) => {
+      try { const r = webstore.handle(req); if (r) return r; } catch (e) {}
+      return net.fetch(req, { bypassCustomProtocolHandlers: true });
+    });
     ses.setUserAgent(CHROME_UA);
     const okPerms = ['media', 'notifications', 'clipboard-read', 'clipboard-sanitized-write', 'fullscreen'];
     ses.setPermissionRequestHandler((wc, perm, cb, details) => {
@@ -239,5 +261,6 @@ if (!app.requestSingleInstanceLock()) {
     globalShortcut.register('CommandOrControl+Shift+M', toggleMini);
 
     updater.start();
+    webstore.start();
   });
 }

@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="fa" dir="ltr"><head><meta charset="utf-8"><title>Suvreno</title>
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#020318;-webkit-user-select:none;user-select:none;cursor:default}
+#root{position:fixed;inset:0;direction:ltr;background:#020318;opacity:1;transition:opacity .26s ease}
+#root.hide{opacity:0}
+#art{position:absolute;display:block;pointer-events:none}
+#glow{position:absolute;border-radius:50%;pointer-events:none;background:radial-gradient(circle closest-side,rgba(123,92,255,.27),rgba(0,0,0,0));animation:pulse 2.4s ease-in-out infinite alternate}
+@keyframes pulse{from{opacity:.35}to{opacity:1}}
+#bar{position:absolute;display:block}
+#btn{position:absolute;width:190px;height:48px;border:0;border-radius:26px;color:#fff;font:700 16px "Segoe UI",Tahoma,sans-serif;cursor:pointer;display:none;
+  background:linear-gradient(90deg,#3B8CFF,#7B5CFF,#E04FD0);transition:filter .15s,transform .05s;opacity:0}
+#btn.show{display:block;animation:fadein .25s forwards}
+@keyframes fadein{to{opacity:1}}
+#btn:hover{filter:brightness(1.12)}#btn:active{transform:scale(.97)}#btn:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#msg{position:absolute;display:none;color:#B8C2E8;font:14px/1.7 "Segoe UI",Tahoma,sans-serif;text-align:center;white-space:pre-line;direction:rtl}
+</style></head>
+<body><div id="root">
+<img id="art" src="build/splash_art.webp" alt="">
+<div id="glow"></div>
+<canvas id="bar"></canvas>
+<button id="btn" type="button">تلاش دوباره</button>
+<div id="msg"></div>
+</div>
+<script>
+/* همان طرح و نقطه‌های اپ اندروید (LoadingOverlay.kt): تصویر ۹۴۰×۱۶۷۲، نوار روی نقطه‌ی (۴۷۰،۱۰۴۱) */
+var AW=940,AH=1672,BAR_CX=470,BAR_CY=1041,BAR_W=352,LOGO_CX=470,LOGO_CY=550,GLOW_R=300,START=0.05;
+var $=function(i){return document.getElementById(i)};
+var root=$('root'),art=$('art'),glow=$('glow'),bar=$('bar'),btn=$('btn'),msg=$('msg');
+var state='loading',target=START,shown=0,phase=0,barOn=true,t0=performance.now(),raf=0;
+var bw=200,bh=5,ctx=bar.getContext('2d'),dpr=window.devicePixelRatio||1;
+
+function layout(){
+  var w=innerWidth,h=innerHeight;
+  /* روی صفحه‌ی افقیِ دسکتاپ، تصویر کامل و وسط‌چین دیده می‌شود (نه بریده‌شده)؛ لبه‌ها همرنگ پس‌زمینه‌اند */
+  var sc=Math.min(w/AW,h/AH),offX=(w-AW*sc)/2,offY=(h-AH*sc)/2;
+  var m=offX>8?'linear-gradient(to right,transparent,#000 8%,#000 92%,transparent)':'none';art.style.webkitMaskImage=m;art.style.maskImage=m;
+  art.style.left=offX+'px';art.style.top=offY+'px';art.style.width=(AW*sc)+'px';art.style.height=(AH*sc)+'px';
+  var cx=offX+BAR_CX*sc,cy=offY+BAR_CY*sc;
+  bw=Math.min(Math.max(Math.round(BAR_W*sc),180),300,w-64);bh=5; /* همیشه وسط و با حاشیه از دو لبه؛ هرگز چسبیده به کناره‌ها نمی‌شود */
+  bar.style.left=(cx-bw/2)+'px';bar.style.top=(cy-bh/2)+'px';bar.style.width=bw+'px';bar.style.height=bh+'px';
+  bar.width=Math.round(bw*dpr);bar.height=Math.round(bh*dpr);
+  btn.style.left=Math.max(16,Math.min(w-16-190,cx-95))+'px';btn.style.top=(cy-24)+'px';
+  var mw=Math.max(120,Math.min(300,w-64));
+  msg.style.width=mw+'px';msg.style.left=Math.max(32,Math.min(w-32-mw,cx-mw/2))+'px';msg.style.top=(cy+24+14)+'px';
+  var gr=GLOW_R*sc;glow.style.width=glow.style.height=(2*gr)+'px';
+  glow.style.left=(offX+LOGO_CX*sc-gr)+'px';glow.style.top=(offY+LOGO_CY*sc-gr)+'px';
+}
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath()}
+function draw(now){
+  raf=requestAnimationFrame(draw);
+  if(!barOn)return;
+  shown+=(target-shown)*0.12;if(target-shown<0.0008)shown=target;
+  phase=((now-t0)%1300)/1300;
+  ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,bw,bh);
+  var r=bh/2;
+  rr(0,0,bw,bh,r);ctx.fillStyle='rgba(255,255,255,0.133)';ctx.fill();
+  var fw=Math.max(bw*shown,bh);
+  var g=ctx.createLinearGradient(0,0,bw,0);g.addColorStop(0,'#38A8FF');g.addColorStop(.5,'#7B5CFF');g.addColorStop(1,'#FF4FA3');
+  rr(0,0,fw,bh,r);ctx.fillStyle=g;ctx.fill();
+  ctx.save();rr(0,0,fw,bh,r);ctx.clip();
+  var band=bw*.30,x=-band+(fw+band)*phase;
+  var s=ctx.createLinearGradient(x,0,x+band,0);s.addColorStop(0,'rgba(255,255,255,0)');s.addColorStop(.5,'rgba(255,255,255,.467)');s.addColorStop(1,'rgba(255,255,255,0)');
+  ctx.fillStyle=s;ctx.fillRect(x,0,band,bh);ctx.restore();
+}
+function apply(s){
+  if(s.state==='loading'){
+    if(state!=='loading'||s.reset){target=START;shown=0}
+    state='loading';root.classList.remove('hide');msg.style.display='none';btn.className='';btn.style.display='none';
+    bar.style.display='block';barOn=true;
+    if(typeof s.percent==='number'&&s.percent/100>target)target=Math.min(1,s.percent/100);
+  }else if(s.state==='failed'){
+    state='failed';root.classList.remove('hide');barOn=false;bar.style.display='none';
+    msg.textContent=s.message||'اتصال به سرور سوورنو برقرار نشد.';msg.style.display='block';
+    btn.style.display='block';btn.className='show';
+  }else if(s.state==='dismiss'){
+    state='dismiss';target=1;msg.style.display='none';
+    setTimeout(function(){if(state==='dismiss')root.classList.add('hide')},180);
+  }
+}
+btn.addEventListener('click',function(){if(state==='failed')window.SuvSplash.retry()});
+addEventListener('resize',layout);layout();raf=requestAnimationFrame(draw);
+window.SuvSplash.onState(apply);
+</script></body></html>
