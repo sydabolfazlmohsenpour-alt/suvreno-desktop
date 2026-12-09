@@ -58,7 +58,7 @@ function startLoad(win, ov) {
 }
 
 function saveBounds(win) {
-  if (!win || win.isDestroyed() || mini) return;
+  if (!win || win.isDestroyed() || mini || agent.splitActive()) return; // وسط حالت دو بخشی اندازه‌ی نیمه‌صفحه ذخیره نشود
   settings.maximized = win.isMaximized();
   if (!win.isMaximized() && !win.isMinimized()) settings.bounds = win.getBounds();
   saveSettings();
@@ -112,6 +112,7 @@ function createWindow(isMain) {
 
   win.on('close', (e) => {
     if (!isMain) return;
+    if (agent.isRunning()) agent.stop(); // بستن/پنهان‌کردن پنجره = توقف ایجنت و بازگشت صفحه به حالت اول
     if (!quitting && settings.closeToTray && tray) { e.preventDefault(); win.hide(); return; }
     saveBounds(win);
   });
@@ -133,12 +134,14 @@ function showMain(focusInput) {
   webstore.checkForUpdate(false);
 }
 function toggleMain() {
+  if (agent.splitActive()) { showMain(false); return; } // وسط کار ایجنت پنجره‌ی چت پنهان نشود
   if (mainWin && mainWin.isVisible() && mainWin.isFocused()) mainWin.hide();
   else showMain(true);
 }
 
 /* ---------- قابلیت‌های مخصوص دسکتاپ ---------- */
 function toggleMini() {
+  if (agent.splitActive()) return; // وسط کار ایجنت (حالت دو بخشی) مینی‌مود غیرفعال است
   showMain(false);
   const w = mainWin; if (!w) return;
   if (!mini) {
@@ -183,6 +186,7 @@ function rebuildUI() {
       { label: 'پنجره‌ی جدید', accelerator: 'CommandOrControl+N', click: () => createWindow(false) },
       { label: mini ? 'خروج از حالت مینی (Ctrl+Shift+M)' : 'حالت مینی در گوشه‌ی صفحه (Ctrl+Shift+M)', click: toggleMini },
       { type: 'separator' }, ...toggles(), { type: 'separator' },
+      { label: 'توقف اضطراری ایجنت (Ctrl+Shift+X)', click: () => agent.stop() },
       { label: 'بررسی نسخه‌ی جدید', click: () => updater.checkNow() },
       { label: 'نسخه‌ی ' + app.getVersion(), enabled: false },
       { type: 'separator' },
@@ -197,6 +201,7 @@ function rebuildUI() {
     { label: 'نمایش Suvreno  (Ctrl+Shift+Space)', click: () => showMain(true) },
     { label: mini ? 'خروج از حالت مینی' : 'حالت مینی', click: toggleMini },
     { type: 'separator' }, ...toggles(), { type: 'separator' },
+    { label: 'توقف اضطراری ایجنت (Ctrl+Shift+X)', click: () => agent.stop() },
     { label: 'بررسی نسخه‌ی جدید', click: () => updater.checkNow() },
     { type: 'separator' },
     { label: 'خروج کامل', click: () => { quitting = true; app.quit(); } }
@@ -223,7 +228,7 @@ ipcMain.handle('sd:notify', (e, t, b) => {
 });
 
 /* ---------- ایجنت دسکتاپ (فایل‌ها، باز کردن سایت/برنامه؛ همه‌چیز در agent.js) ---------- */
-agent.register({ ipcMain, settings, saveSettings });
+agent.register({ ipcMain, settings, saveSettings, userData: app.getPath('userData') });
 
 /* ---------- بررسی خودکار نسخه‌ی جدید (updater.js) ---------- */
 updater.register({ settings, saveSettings, getWin: () => mainWin });
@@ -233,7 +238,7 @@ if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.on('second-instance', () => showMain(true));
-  app.on('before-quit', () => { quitting = true; saveBounds(mainWin); });
+  app.on('before-quit', () => { quitting = true; agent.shutdown(); saveBounds(mainWin); });
   app.on('will-quit', () => globalShortcut.unregisterAll());
   app.on('window-all-closed', () => { if (!tray || quitting) app.quit(); });
 
@@ -259,6 +264,7 @@ if (!app.requestSingleInstanceLock()) {
 
     globalShortcut.register('CommandOrControl+Shift+Space', toggleMain);
     globalShortcut.register('CommandOrControl+Shift+M', toggleMini);
+    globalShortcut.register('CommandOrControl+Shift+X', () => agent.stop()); // توقف اضطراری ایجنت از هر جای ویندوز
 
     updater.start();
     webstore.start();
